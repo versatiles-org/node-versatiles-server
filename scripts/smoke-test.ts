@@ -53,6 +53,13 @@ try {
 		// A single source is also served under its old name.
 		await check(`${baseUrl}/tiles/default/8/55/67`, 'application/vnd.mapbox-vector-tile', (body) => body.length > 0);
 		await check(`${baseUrl}/assets/glyphs/index.json`, 'application/json', (body) => body.length > 0);
+		// MapLibre 6 loads its worker as an ES module, which browsers only run if it is sent as JavaScript.
+		await check(`${baseUrl}/assets/lib/maplibre-gl/maplibre-gl.js`, 'text/javascript', (body) =>
+			body.includes('globalThis.maplibregl'),
+		);
+		await check(`${baseUrl}/assets/lib/maplibre-gl/maplibre-gl-worker.mjs`, 'text/javascript', (body) =>
+			body.length > 0,
+		);
 		// The sprite that the generated style names its icons after ("base:…").
 		await check(`${baseUrl}/assets/sprites/base.json`, 'application/json', (body) => 'icon-cafe' in JSON.parse(body));
 	} finally {
