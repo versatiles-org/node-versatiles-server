@@ -1,0 +1,95 @@
+name: Update frontend
+
+# Refreshes the bundled frontend in static/ (MapLibre GL JS, sprites) from the latest
+# versatiles-frontend release and opens a pull request if anything changed. Dependabot can't do
+# this: the frontend is published as a GitHub release asset, not as an npm package.
+#
+# A pull request opened with GITHUB_TOKEN doesn't start the CI workflow, so this job runs the
+# checks itself before it opens one.
+#
+# Setup: Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".
+
+on:
+  schedule:
+    - cron: '0 6 2 * *' # monthly, like Dependabot
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: update-frontend
+  cancel-in-progress: false
+
+env:
+  FORCE_COLOR: 1
+  BRANCH: update-frontend
+
+jobs:
+  update:
+    name: Update bundled frontend
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the branch
+      pull-requests: write # open the pull request
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Update frontend
+        run: npm run update-frontend
+
+      - name: Look for changes
+        id: changes
+        run: |
+          if [ -n "$(git status --porcelain -- static)" ]; then
+            git status --short -- static
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The bundled frontend is up to date."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check
+        if: steps.changes.outputs.changed == 'true'
+        run: npm run check
+
+      - name: Smoke test of the packed CLI
+        if: steps.changes.outputs.changed == 'true'
+        run: npm run test-smoke
+
+      - name: Open or update pull request
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          frontend="$(gh release view --repo versatiles-org/versatiles-frontend --json tagName --jq .tagName)"
+          maplibre="$(grep -m1 -o 'maplibre-gl-js/blob/v[0-9][0-9.]*' static/assets/lib/maplibre-gl/maplibre-gl-worker.mjs | sed 's|.*/v||')"
+          title="chore: update bundled frontend to versatiles-frontend ${frontend} (MapLibre GL JS ${maplibre:-unknown})"
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$BRANCH"
+          # Only static/: "npm run check" also regenerates README.md, which isn't part of this change.
+          git add -- static
+          git commit -m "$title"
+          git push --force origin "$BRANCH"
+
+          body="Refreshes static/ from the latest [versatiles-frontend](https://github.com/versatiles-org/versatiles-frontend/releases/latest) release with \`npm run update-frontend\`.
+
+          \`npm run check\` and \`npm run test-smoke\` passed in [this run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}). CI doesn't start on its own for a pull request from GitHub Actions, so before merging, also open the built-in viewer once and check that the map renders."
+
+          pr="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')"
+          if [ -n "$pr" ]; then
+            gh pr edit "$pr" --title "$title" --body "$body"
+          else
+            gh pr create --base "$GITHUB_REF_NAME" --head "$BRANCH" --title "$title" --body "$body"
+          fi
