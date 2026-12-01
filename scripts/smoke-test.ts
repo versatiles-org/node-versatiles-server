@@ -57,8 +57,10 @@ try {
 		await check(`${baseUrl}/assets/lib/maplibre-gl/maplibre-gl.js`, 'text/javascript', (body) =>
 			body.includes('globalThis.maplibregl'),
 		);
-		await check(`${baseUrl}/assets/lib/maplibre-gl/maplibre-gl-worker.mjs`, 'text/javascript', (body) =>
-			body.length > 0,
+		await check(
+			`${baseUrl}/assets/lib/maplibre-gl/maplibre-gl-worker.mjs`,
+			'text/javascript',
+			(body) => body.length > 0,
 		);
 		// The sprite that the generated style names its icons after ("base:…").
 		await check(`${baseUrl}/assets/sprites/base.json`, 'application/json', (body) => 'icon-cafe' in JSON.parse(body));
