@@ -34,6 +34,10 @@ program
 	.name('versatiles-server')
 	.description('Simple VersaTiles server')
 	.option('-b, --base-url <url>', 'Base URL for the server (default: "http://localhost:<port>/")')
+	.option(
+		'--cache-control <header>',
+		'Cache-Control header for tiles and tiles.json (default: "public, max-age=2419200, no-transform", four weeks)',
+	)
 	.option('-c, --compress', 'Reduces traffic by recompressing data, but responses take longer. Perfect if behind CDN.')
 	.option(
 		'-h, --host <hostnameip>',
@@ -55,6 +59,7 @@ program
 	.action(async (sources: string[], cmdOptions: Record<string, unknown>) => {
 		const srvOptions: Partial<ServerOptions> = {
 			baseUrl: cmdOptions.baseUrl as string | undefined,
+			cacheControl: cmdOptions.cacheControl as string | undefined,
 			compress: Boolean(cmdOptions.compress),
 			host: String(cmdOptions.host ?? '127.0.0.1'),
 			port: Number(cmdOptions.port ?? 8080),

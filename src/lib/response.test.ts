@@ -9,7 +9,7 @@ vi.mock('./log.js', () => ({
 	logImportant: vi.fn(),
 }));
 const { logImportant } = await import('./log.js');
-const { Response: ResponseClass } = await import('./response.js');
+const { Response: ResponseClass, getETag, matchesIfNoneMatch } = await import('./response.js');
 
 type Compression = 'br' | 'gzip' | 'raw';
 
@@ -36,7 +36,7 @@ describe('Response Tests', () => {
 	describe('respond with content', () => {
 		it('should set correct headers and respond with content', async () => {
 			const content = { buffer: Buffer.from('test'), mime: 'text/plain' };
-			const config = { acceptGzip: true, acceptBr: false, optimalCompression: false };
+			const config = { acceptGzip: true, acceptBr: false, optimalCompression: false, cacheControl: 'no-cache' };
 
 			await response.sendContent(content, config);
 
@@ -49,7 +49,7 @@ describe('Response Tests', () => {
 
 		it('should set correct mime if missing', async () => {
 			const content = { buffer: Buffer.from('test') };
-			const config = { acceptGzip: true, acceptBr: false, optimalCompression: false };
+			const config = { acceptGzip: true, acceptBr: false, optimalCompression: false, cacheControl: 'no-cache' };
 
 			await response.sendContent(content, config);
 
@@ -114,6 +114,7 @@ describe('Response Tests', () => {
 					acceptGzip: accept === 'gzip' || accept === 'gzip+br',
 					acceptBr: accept === 'br' || accept === 'gzip+br',
 					optimalCompression: optimal,
+					cacheControl: 'no-cache',
 				};
 
 				await response.sendContent(content, config);
@@ -123,6 +124,8 @@ describe('Response Tests', () => {
 						expect(vi.mocked(mockRes.setHeader).mock.calls).toStrictEqual([
 							['vary', 'accept-encoding'],
 							['content-type', 'text/plain'],
+							['cache-control', 'no-cache'],
+							['etag', getETag(buffers[buffer])],
 							['x-content-type-options', 'nosniff'],
 						]);
 						break;
@@ -131,6 +134,8 @@ describe('Response Tests', () => {
 							['content-encoding', 'gzip'],
 							['vary', 'accept-encoding'],
 							['content-type', 'text/plain'],
+							['cache-control', 'no-cache'],
+							['etag', getETag(buffers[buffer])],
 							['x-content-type-options', 'nosniff'],
 						]);
 						break;
@@ -139,6 +144,8 @@ describe('Response Tests', () => {
 							['content-encoding', 'br'],
 							['vary', 'accept-encoding'],
 							['content-type', 'text/plain'],
+							['cache-control', 'no-cache'],
+							['etag', getETag(buffers[buffer])],
 							['x-content-type-options', 'nosniff'],
 						]);
 						break;
@@ -148,6 +155,93 @@ describe('Response Tests', () => {
 				expect(mockRes.end).toHaveBeenCalledTimes(1);
 			});
 		}
+	});
+
+	describe('caching', () => {
+		const content = { buffer: Buffer.from('test'), mime: 'text/plain' };
+		const etag = getETag(content.buffer);
+		const config = { acceptGzip: false, acceptBr: false, optimalCompression: false, cacheControl: 'max-age=60' };
+
+		it('sends a weak ETag and the Cache-Control', async () => {
+			await response.sendContent(content, config);
+
+			expect(etag).toMatch(/^W\/"[0-9a-f]{32}"$/);
+			expect(mockRes.setHeader).toHaveBeenCalledWith('etag', etag);
+			expect(mockRes.setHeader).toHaveBeenCalledWith('cache-control', 'max-age=60');
+			expect(mockRes.statusCode).toBe(200);
+		});
+
+		it('gives every compression of the same bytes the same ETag', async () => {
+			const gzipped = { ...content, buffer: gzipSync(content.buffer), compression: 'gzip' as const };
+			const send = async (acceptConfig: Partial<typeof config>): Promise<Record<string, unknown>> => {
+				const res = new ServerResponse(new IncomingMessage(new Socket()));
+				await new ResponseClass(res).sendContent(gzipped, { ...config, ...acceptConfig });
+				return res.getHeaders();
+			};
+			const asGzip = await send({ acceptGzip: true });
+			const asBrotli = await send({ acceptBr: true, optimalCompression: true });
+
+			expect([asGzip['content-encoding'], asBrotli['content-encoding']]).toStrictEqual(['gzip', 'br']);
+			expect(asGzip.etag).toBe(getETag(gzipped.buffer));
+			expect(asBrotli.etag).toBe(getETag(gzipped.buffer));
+		});
+
+		it('answers a matching If-None-Match with an empty 304', async () => {
+			await response.sendContent(content, { ...config, ifNoneMatch: etag });
+
+			expect(mockRes.statusCode).toBe(304);
+			expect(vi.mocked(mockRes.setHeader).mock.calls).toStrictEqual([
+				['etag', etag],
+				['cache-control', 'max-age=60'],
+				['vary', 'accept-encoding'],
+			]);
+			expect(mockRes.end).toHaveBeenCalledWith();
+		});
+
+		it('sends the content when If-None-Match does not match', async () => {
+			await response.sendContent(content, { ...config, ifNoneMatch: 'W/"other"' });
+
+			expect(mockRes.statusCode).toBe(200);
+			expect(mockRes.end).toHaveBeenCalledWith(Buffer.from('test'));
+		});
+
+		it('caches an empty response like the content it stands in for', () => {
+			response.sendEmpty('max-age=60');
+
+			expect(mockRes.statusCode).toBe(204);
+			expect(mockRes.setHeader).toHaveBeenCalledWith('cache-control', 'max-age=60');
+		});
+
+		it('sends no Cache-Control or ETag with an error', () => {
+			response.sendError('message', 404);
+
+			expect(mockRes.getHeader('cache-control')).toBeUndefined();
+			expect(mockRes.getHeader('etag')).toBeUndefined();
+		});
+
+		it('sends no Cache-Control or ETag with an internal error', () => {
+			response.sendInternalError(new Error('x'));
+
+			expect(mockRes.getHeader('cache-control')).toBeUndefined();
+			expect(mockRes.getHeader('etag')).toBeUndefined();
+		});
+	});
+
+	describe('matchesIfNoneMatch', () => {
+		const etag = 'W/"abc"';
+
+		it('compares weakly', () => {
+			expect(matchesIfNoneMatch('W/"abc"', etag)).toBe(true);
+			expect(matchesIfNoneMatch('"abc"', etag)).toBe(true);
+			expect(matchesIfNoneMatch('W/"abd"', etag)).toBe(false);
+		});
+
+		it('handles lists, the wildcard and a missing header', () => {
+			expect(matchesIfNoneMatch('"x", W/"abc" ,"y"', etag)).toBe(true);
+			expect(matchesIfNoneMatch('*', etag)).toBe(true);
+			expect(matchesIfNoneMatch('', etag)).toBe(false);
+			expect(matchesIfNoneMatch(undefined, etag)).toBe(false);
+		});
 	});
 
 	describe('respond with error', () => {

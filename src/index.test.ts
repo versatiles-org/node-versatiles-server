@@ -72,6 +72,11 @@ describe('index.ts', () => {
 		expect(mockedServer).toHaveBeenCalledWith(defaultSpecs, { ...defaultResults, baseUrl: 'https://example.org' });
 	});
 
+	it('starts server with cache-control', async () => {
+		await run(defaultSource + ' --cache-control no-cache');
+		expect(mockedServer).toHaveBeenCalledWith(defaultSpecs, { ...defaultResults, cacheControl: 'no-cache' });
+	});
+
 	it('starts server with compress', async () => {
 		await run(defaultSource + ' -c');
 		expect(mockedServer).toHaveBeenCalledWith(defaultSpecs, { ...defaultResults, compress: true });

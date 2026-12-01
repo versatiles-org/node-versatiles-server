@@ -1,7 +1,7 @@
-import { createServer } from 'http';
+import { createServer, validateHeaderValue } from 'http';
 import { fileURLToPath } from 'url';
 import { Layer } from './layer.js';
-import { Response } from './response.js';
+import { DEFAULT_CACHE_CONTROL, Response, STATIC_CACHE_CONTROL } from './response.js';
 import type { Reader } from '@versatiles/container';
 import type { ResponseConfig, ServerOptions } from './types.js';
 import type { Server as httpServer } from 'http';
@@ -68,7 +68,14 @@ export class Server {
 		const glyphs = urlJoin(options.glyphs ?? 'assets/glyphs/{fontstack}/{range}.pbf');
 		const compress = options.compress ?? false;
 		const host = options.host ?? '127.0.0.1';
-		this.#options = { ...options, port, baseUrl, sprites, glyphs, compress, host };
+		const cacheControl = options.cacheControl ?? DEFAULT_CACHE_CONTROL;
+		// Refuse a value Node can't send now, rather than failing every tile request later.
+		try {
+			validateHeaderValue('cache-control', cacheControl);
+		} catch {
+			throw Error(`invalid cache-control value: ${JSON.stringify(cacheControl)}`);
+		}
+		this.#options = { ...options, port, baseUrl, sprites, glyphs, compress, host, cacheControl };
 
 		// An explicit tilesUrl only applies to a lone layer.
 		const explicitTilesUrl = specs.length === 1 && options.tilesUrl != null ? urlJoin(options.tilesUrl) : undefined;
@@ -117,6 +124,7 @@ export class Server {
 			getTiles.set(id, await layer.getTileFunction());
 		}
 		const recompress = this.#options.compress ?? false;
+		const tileCacheControl = this.#options.cacheControl ?? DEFAULT_CACHE_CONTROL;
 
 		const server = createServer((req, res) => {
 			void (async (): Promise<void> => {
@@ -137,11 +145,17 @@ export class Server {
 
 					// check request
 					const acceptedEncodings = parseAcceptEncoding(req.headers['accept-encoding'] ?? '');
-					const responseConfig: ResponseConfig = {
+					const ifNoneMatch = req.headers['if-none-match'];
+					// Tiles and tiles.json keep their URLs only while their content stays the same,
+					// so they may be cached. Everything else must be revalidated.
+					const tileConfig: ResponseConfig = {
 						acceptBr: acceptedEncodings.has('br'),
 						acceptGzip: acceptedEncodings.has('gzip'),
 						optimalCompression: recompress,
+						cacheControl: tileCacheControl,
+						ifNoneMatch,
 					};
+					const staticConfig: ResponseConfig = { ...tileConfig, cacheControl: STATIC_CACHE_CONTROL };
 
 					const path = new URL(req.url ?? '', 'resolve://').pathname;
 					logInfo('new request: ' + path);
@@ -157,7 +171,7 @@ export class Server {
 						const tileResponse = getTile ? await getTile(...coords) : null;
 						if (!tileResponse && (await layer?.isEmptyTile(coords[0]))) {
 							logInfo('send empty tile: ' + coords.join('/'));
-							response.sendEmpty();
+							response.sendEmpty(tileCacheControl);
 							return;
 						}
 						if (!tileResponse) {
@@ -166,12 +180,12 @@ export class Server {
 							return;
 						}
 						logInfo('send tile: ' + coords.join('/'));
-						await response.sendContent(tileResponse, responseConfig);
+						await response.sendContent(tileResponse, tileConfig);
 						return;
 					}
 
 					if (path == '/tiles/index.json') {
-						return await response.sendJSONString(JSON.stringify([...this.#layers.keys()]), responseConfig);
+						return await response.sendJSONString(JSON.stringify([...this.#layers.keys()]), staticConfig);
 					}
 
 					// per-layer TileJSON: /tiles/<id>/tiles.json
@@ -181,7 +195,7 @@ export class Server {
 						const layer = this.#layers.get(id);
 						const tilesUrl = this.#tileJsonUrls.get(id);
 						if (layer && tilesUrl != null) {
-							return await response.sendJSONString(await layer.getTileJSON(tilesUrl), responseConfig);
+							return await response.sendJSONString(await layer.getTileJSON(tilesUrl), tileConfig);
 						}
 					}
 
@@ -190,7 +204,7 @@ export class Server {
 					if (styleMatch) {
 						const layer = this.#layers.get(this.#layerId(styleMatch[1]));
 						if (layer) {
-							return await response.sendJSONString(await layer.getStyle(), responseConfig);
+							return await response.sendJSONString(await layer.getStyle(), staticConfig);
 						}
 					}
 
@@ -200,7 +214,7 @@ export class Server {
 
 						if (content != null) {
 							logDebug('send user defined static file');
-							return await response.sendContent(content, responseConfig);
+							return await response.sendContent(content, staticConfig);
 						}
 					}
 
@@ -208,7 +222,7 @@ export class Server {
 					const content = await getFileContent(STATIC_DIRNAME, path);
 					if (content != null) {
 						logDebug('send standard static file');
-						return await response.sendContent(content, responseConfig);
+						return await response.sendContent(content, staticConfig);
 					}
 
 					// error 404

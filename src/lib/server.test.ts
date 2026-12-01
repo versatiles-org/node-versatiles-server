@@ -208,6 +208,105 @@ describe('Server', () => {
 	});
 });
 
+describe('caching', () => {
+	let server: Server;
+	const port = 56796;
+	const baseUrl = `http://localhost:${port}`;
+	const tileCache = 'public, max-age=2419200, no-transform';
+
+	beforeAll(async () => {
+		server = new ServerClass(resolve(DIRNAME, 'testdata/island.versatiles'), { port, compress: true });
+		await server.start();
+	});
+
+	afterAll(async () => {
+		await server.stop();
+	});
+
+	const cases: [string, number, string | null][] = [
+		['/tiles/default/8/55/67', 200, tileCache],
+		['/tiles/default/12/34/56', 204, tileCache],
+		['/tiles/default/tiles.json', 200, tileCache],
+		['/tiles/default/style.json', 200, 'no-cache'],
+		['/tiles/index.json', 200, 'no-cache'],
+		['/', 200, 'no-cache'],
+		['/assets/lib/maplibre-gl/maplibre-gl.js', 200, 'no-cache'],
+		['/tiles/default/0/0/0', 404, null],
+		['/nonexistent.file', 404, null],
+	];
+
+	for (const [path, status, cacheControl] of cases) {
+		it(`sends ${String(cacheControl)} for ${path}`, async () => {
+			const response = await fetch(baseUrl + path);
+			await response.arrayBuffer();
+
+			expect(response.status).toBe(status);
+			expect(response.headers.get('cache-control')).toBe(cacheControl);
+			expect(response.headers.has('etag')).toBe(status === 200);
+		});
+	}
+
+	it('sends the same ETag for every encoding, and 304 for a matching If-None-Match', async () => {
+		const path = `${baseUrl}/tiles/default/8/55/67`;
+		const gzip = await fetch(path, { headers: { 'Accept-Encoding': 'gzip' } });
+		const br = await fetch(path, { headers: { 'Accept-Encoding': 'br' } });
+		await gzip.arrayBuffer();
+		await br.arrayBuffer();
+
+		const etag = gzip.headers.get('etag') ?? '';
+		expect(etag).toMatch(/^W\/"[0-9a-f]{32}"$/);
+		expect(br.headers.get('etag')).toBe(etag);
+		expect(gzip.headers.get('content-encoding')).not.toBe(br.headers.get('content-encoding'));
+
+		const revalidated = await fetch(path, { headers: { 'If-None-Match': etag } });
+		expect(revalidated.status).toBe(304);
+		expect(revalidated.headers.get('etag')).toBe(etag);
+		expect(revalidated.headers.get('cache-control')).toBe(tileCache);
+		expect(await revalidated.text()).toBe('');
+
+		const changed = await fetch(path, { headers: { 'If-None-Match': 'W/"something-else"' } });
+		expect(changed.status).toBe(200);
+		await changed.arrayBuffer();
+	});
+
+	it('revalidates static files with their ETag', async () => {
+		const first = await fetch(`${baseUrl}/index.html`);
+		await first.arrayBuffer();
+		const etag = first.headers.get('etag') ?? '';
+
+		const revalidated = await fetch(`${baseUrl}/index.html`, { headers: { 'If-None-Match': etag } });
+		expect(revalidated.status).toBe(304);
+		expect(revalidated.headers.get('cache-control')).toBe('no-cache');
+	});
+
+	it('uses a custom Cache-Control for tiles and tiles.json only', async () => {
+		const custom = new ServerClass(resolve(DIRNAME, 'testdata/island.versatiles'), {
+			port: port + 1,
+			cacheControl: 'public, max-age=60',
+		});
+		await custom.start();
+		try {
+			const get = async (path: string): Promise<string | null> => {
+				const response = await fetch(`http://localhost:${port + 1}${path}`);
+				await response.arrayBuffer();
+				return response.headers.get('cache-control');
+			};
+			expect(await get('/tiles/default/8/55/67')).toBe('public, max-age=60');
+			expect(await get('/tiles/default/12/34/56')).toBe('public, max-age=60');
+			expect(await get('/tiles/default/tiles.json')).toBe('public, max-age=60');
+			expect(await get('/index.html')).toBe('no-cache');
+		} finally {
+			await custom.stop();
+		}
+	});
+
+	it('refuses a Cache-Control value that cannot be sent', () => {
+		expect(
+			() => new ServerClass(resolve(DIRNAME, 'testdata/island.versatiles'), { cacheControl: 'no-cache\r\nx: y' }),
+		).toThrow('invalid cache-control value');
+	});
+});
+
 describe('static files', () => {
 	let server: Server;
 	const port = 56789;
