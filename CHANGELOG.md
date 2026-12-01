@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - 2026-12-01
+
+### Features
+
+- **server:** send Cache-Control and ETag with the same defaults as versatiles-rs, closes #50 ([99b81d4](https://github.com/versatiles-org/node-versatiles-server/commit/99b81d4446b50b8f101d0a0a4c626cb4563343f7))
+
+### CI/CD
+
+- add monthly workflow that updates the bundled frontend ([60d97e8](https://github.com/versatiles-org/node-versatiles-server/commit/60d97e83d9c17ef6662c75ff2c578bb440fc5dec))
+
+### Chores
+
+- update @versatiles/release-tool to 2.23.1 and eslint to 10.16.0 ([2bc02b8](https://github.com/versatiles-org/node-versatiles-server/commit/2bc02b80c472bf028046f39691e7955c64a78e68))
+- update release workflow to use version 2.23.1 ([46d2288](https://github.com/versatiles-org/node-versatiles-server/commit/46d2288011cb7682662f729d49ffc36e51bc19a9))
+- update bundled MapLibre GL JS to 6.20.0, closes #51 ([977f2e0](https://github.com/versatiles-org/node-versatiles-server/commit/977f2e0b3e81ddb10cef0c095f304b4603c8ae3e))
+- update check script to include format-check ([892efb8](https://github.com/versatiles-org/node-versatiles-server/commit/892efb8c845dc1961942f63360d78544a2d2a081))
+
+### Styles
+
+- fix format ([d4c51c3](https://github.com/versatiles-org/node-versatiles-server/commit/d4c51c3d9dd42d165bbbd8bf87be8dbbf156f580))
+
 ## [1.8.4] - 2026-11-26
 
 ### Chores
