@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   build:
-    uses: versatiles-org/node-release-tool/.github/workflows/release.yml@v2.22.0
+    uses: versatiles-org/node-release-tool/.github/workflows/release.yml@v2.23.1
     permissions:
       contents: read
     with:
