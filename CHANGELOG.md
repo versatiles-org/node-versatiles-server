@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.0] - 2026-12-30
+
+### Features
+
+- add thank-partners job to release workflow for acknowledging sponsors ([a1d404a](https://github.com/versatiles-org/node-versatiles-server/commit/a1d404a064276c40482a948a5326b87504a19a30))
+
+### Documentation
+
+- show the README sponsor graphic (Sustainer and up) ([843a4d7](https://github.com/versatiles-org/node-versatiles-server/commit/843a4d70801ff0d99715893292e090dade5879a6))
+
+### CI/CD
+
+- test only one Node version on macOS to need fewer runners ([a3f8aca](https://github.com/versatiles-org/node-versatiles-server/commit/a3f8aca49ff968222385a0f478ffc576de2dc46a))
+
+### Chores
+
+- update dependencies and devDependencies in package.json ([e92ea49](https://github.com/versatiles-org/node-versatiles-server/commit/e92ea4986086d909286317984eeefd2140b93884))
+
 ## [1.9.0] - 2026-12-01
 
 ### Features
